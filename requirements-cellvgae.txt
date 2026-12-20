@@ -1,72 +1,19 @@
-# CellVGAE external environment for scDRBench
-#
-# IMPORTANT:
-#   This file installs only the basic Python/scRNA-seq dependencies.
-#   Do NOT install CellVGAE by running only:
-#       pip install cellvgae
-#   before installing matching PyTorch Geometric extension wheels.
-#   Otherwise pip may try to build torch-scatter / torch-sparse from source.
-#
-# Tested CPU installation order:
-#
-#   conda create -n cellvgae_env python=3.10 -y
-#   conda activate cellvgae_env
-#
-# 1) Install basic dependencies from this file:
-#   pip install -r requirements-cellvgae.txt
-#
-# 2) Install CPU PyTorch. scDRBench uses --compute-mode cpu by default,
-#    so CPU PyTorch is the safest and most reproducible choice:
-#   pip install torch==2.9.0+cpu --index-url https://download.pytorch.org/whl/cpu
-#
-# 3) Install PyG compiled extensions that exactly match torch 2.9.0+cpu:
-#   pip install torch-scatter torch-sparse -f https://data.pyg.org/whl/torch-2.9.0+cpu.html
-#
-# 4) Install remaining PyG / CellVGAE runtime dependencies:
-#   pip install torch-geometric hdbscan termcolor
-#
-# 5) Install CellVGAE without re-resolving dependencies. Otherwise pip may try
-#    to rebuild torch-scatter / torch-sparse from source:
-#   pip install cellvgae --no-deps
-#
-# 6) Check the environment:
-#   python - <<'PY'
-#   import torch
-#   import torch_sparse
-#   import torch_scatter
-#   import torch_geometric
-#   import cellvgae
-#   print("torch:", torch.__version__)
-#   print("cuda:", torch.version.cuda)
-#   print("cuda available:", torch.cuda.is_available())
-#   print("CellVGAE env OK")
-#   PY
-#
-# Expected CPU-style output:
-#   torch: 2.9.0+cpu
-#   cuda: None
-#   cuda available: False
-#   CellVGAE env OK
-#
-# Then set external_tools.json:
-#   "cellvgae": {
-#     "python": "/absolute/path/to/cellvgae_env/bin/python"
-#   }
-#
-# Common installation failure and meaning:
-#   - "Failed to build torch-sparse" or "Failed to build torch-scatter":
-#     PyG wheels were not installed before CellVGAE, or the torch/PyG versions
-#     do not match.
-#   - "CUDA version mismatches the version that was used to compile PyTorch":
-#     A CUDA PyTorch build was mixed with a different system CUDA. Use the CPU
-#     sequence above for benchmark runs unless GPU CellVGAE is explicitly needed.
-
-numpy
+# Full CellVGAE CPU stack. Linux x86-64, CPython 3.10.
+# The local version tags select the CPU ABI. Do not use this file for CUDA.
+-c environment-locks/cellvgae-pip-freeze.txt
+--find-links https://download.pytorch.org/whl/cpu/torch/
+--find-links https://data.pyg.org/whl/torch-2.9.0+cpu.html
+--only-binary :all:
+torch==2.9.0+cpu
+torch-scatter==2.1.2+pt29cpu
+torch-sparse==0.6.18+pt29cpu
+torch-geometric==2.8.0.post1
+numpy==2.2.6
 scipy==1.13.1
-pandas
-python-dateutil
-joblib
-threadpoolctl
-h5py
-anndata
-scanpy
+pandas==2.3.3
+h5py==3.16.0
+anndata==0.11.4
+scanpy==1.11.5
+scikit-learn==1.7.2
+faiss-cpu==1.14.3
+cellvgae==0.0.1b4

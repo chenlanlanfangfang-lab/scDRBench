@@ -1,4 +1,4 @@
-name: scdrbench-main
+name: scDRBench_env
 channels:
   - conda-forge
 dependencies:
@@ -20,7 +20,9 @@ dependencies:
       - scanpy==1.10.2
       - scikit-misc==0.3.1
       - phate==1.0.11
+      - scprep==1.1.0
       - pacmap==0.8.0
+      - annoy==1.17.3
       - umap-learn==0.5.7
       - numba==0.59.1
       - llvmlite==0.42.0

@@ -19,7 +19,6 @@ import importlib.util
 import json
 import os
 from pathlib import Path
-import shutil
 import sys
 from typing import Any, Mapping, Optional, Sequence
 
@@ -47,7 +46,6 @@ from methods.pacmap import run_pacmap
 from methods.localpacmap import run_localpacmap
 from methods.scvi import run_scvi
 from methods.ldvae import run_ldvae
-from methods.dca import run_dca
 from methods.cellvgae import run_cellvgae
 from methods.scgnn import run_scgnn
 
@@ -274,11 +272,10 @@ def run_methods(
     """
     Run selected dimensionality-reduction methods.
 
-    For DCA, CellVGAE, and scGNN, pass method-specific paths through
+    For CellVGAE and scGNN, pass method-specific paths through
     external_method_kwargs, for example:
 
         external_method_kwargs={
-            "dca": {"output_dir": "..."},
             "cellvgae": {"input_h5ad_path": "...", "output_dir": "..."},
             "scgnn": {"scgnn_dir": "...", "output_dir": "..."},
         }
@@ -341,10 +338,6 @@ def run_methods(
                     kwargs.update(configured_params)
                     kwargs.setdefault("output_dir", os.path.join(output_dir, "external", "ldvae", f"{dim}D"))
                     run_ldvae(adata, n_latent=dim, obsm_key=obsm_key, seed=seed, hvg_key=hvg_key, batch_key=method_batch_key, **kwargs)
-                elif method == "dca":
-                    kwargs = dict(external_method_kwargs.get("dca", {}))
-                    kwargs.setdefault("output_dir", os.path.join(output_dir, "external", "dca", f"{dim}D"))
-                    run_dca(adata, n_components=dim, obsm_key=obsm_key, seed=seed, hvg_key=hvg_key, **kwargs)
                 elif method == "cellvgae":
                     kwargs = dict(external_method_kwargs.get("cellvgae", {}))
                     if seed_external_methods:
@@ -423,7 +416,6 @@ def run_benchmark(
     external_config: Optional[str] = None,
     scvi_python: Optional[str] = None,
     ldvae_python: Optional[str] = None,
-    dca_command: Optional[str] = None,
     cellvgae_python: Optional[str] = None,
     scgnn_dir: Optional[str] = None,
     scgnn_python: Optional[str] = None,
@@ -495,27 +487,6 @@ def run_benchmark(
         if compute_mode == "cpu":
             external_method_kwargs.setdefault("ldvae", {})
             external_method_kwargs["ldvae"].setdefault("accelerator", "cpu")
-
-    if "dca" in method_names:
-        external_method_kwargs.setdefault("dca", {})
-        configured_dca_command = _first_not_none(
-            dca_command,
-            external_method_kwargs["dca"].get("dca_command"),
-            _external_config_value(external_config_data, "dca", "command"),
-            os.environ.get("SCDRBENCH_DCA_COMMAND"),
-        )
-        if configured_dca_command is None:
-            dca_python = _first_not_none(
-                _external_config_value(external_config_data, "dca", "python"),
-                os.environ.get("SCDRBENCH_DCA_PYTHON"),
-            )
-            dca_command = [dca_python, "-m", "dca"] if dca_python is not None else _first_not_none(
-                shutil.which("dca"),
-                "dca",
-            )
-        else:
-            dca_command = configured_dca_command
-        external_method_kwargs["dca"].setdefault("dca_command", dca_command)
 
     if "cellvgae" in method_names:
         external_method_kwargs.setdefault("cellvgae", {})

@@ -1,5 +1,5 @@
 # Main scDRBench environment for Python 3.10
-# Keep deep-learning methods in external environments via external_tools.json.
+# Keep deep-learning methods in external environments via external_tools.local.json.
 
 # Core scientific stack
 numpy==1.26.4
@@ -21,7 +21,9 @@ scikit-misc==0.3.1
 
 # Dimensionality-reduction methods used directly by scDRBench
 phate==1.0.11
+scprep==1.1.0
 pacmap==0.8.0
+annoy==1.17.3
 umap-learn==0.5.7
 numba==0.59.1
 llvmlite==0.42.0

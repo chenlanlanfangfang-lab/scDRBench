@@ -184,7 +184,7 @@ def check_required_structure(
     Check whether adata has the required benchmark structure.
 
     This function is intended to be run before method adapters such as PCA,
-    t-SNE, PHATE, PaCMAP, scVI, LDVAE, DCA, CellVGAE, and scGNN.
+    t-SNE, UMAP, PHATE, PaCMAP, LocalMAP, scVI, LDVAE, CellVGAE, and scGNN.
 
     Parameters
     ----------

@@ -14,7 +14,8 @@ It also provides helper functions for extracting method-specific matrices:
     - scVI / LDVAE: counts
     - PCA / t-SNE / PHATE / UMAP: log1p or scaled HVG expression
     - PaCMAP / LocalPaCMAP: dense numpy matrix, usually log1p HVG expression
-    - DCA / CellVGAE / scGNN: counts or explicitly chosen matrix
+    - CellVGAE: counts
+    - scGNN: log1p HVG expression
 """
 
 from __future__ import annotations
@@ -212,7 +213,7 @@ def prepare_standard_layers(
         else:
             raise KeyError(
                 f"adata.layers['{counts_layer}'] is missing. "
-                "Raw counts are required for scVI/LDVAE/DCA/scGNN and for robust HVG selection."
+                "Raw counts are required for scVI/LDVAE/CellVGAE and for robust HVG selection."
             )
     elif not sparse.issparse(adata.layers[counts_layer]):
         adata.layers[counts_layer] = sparse.csr_matrix(adata.layers[counts_layer])
@@ -352,7 +353,7 @@ def get_method_input_matrix(
             ),
         }
 
-    if method in {"dca", "cellvgae"}:
+    if method == "cellvgae":
         return {"type": "layer", "layer": "counts", "matrix": None}
 
     if method == "scgnn":

@@ -8,7 +8,6 @@ from .pacmap import run_pacmap
 from .localpacmap import run_localpacmap
 from .scvi import run_scvi
 from .ldvae import run_ldvae
-from .dca import run_dca
 from .cellvgae import run_cellvgae
 from .scgnn import run_scgnn
 
@@ -21,7 +20,6 @@ __all__ = [
     "run_localpacmap",
     "run_scvi",
     "run_ldvae",
-    "run_dca",
     "run_cellvgae",
     "run_scgnn",
 ]

@@ -1,26 +1,5 @@
-# scGNN external environment
-# scGNN is an old project and commonly requires Python 3.6 plus matching
-# historical torch / scipy / scikit-learn versions. Prefer installing from the
-# official scGNN instructions, then point scDRBench to that environment.
-#
-# Typical setup:
-#   conda create -n scgnn_env python=3.6.8 pip -y
-#   conda activate scgnn_env
-#   pip install -r requirements-scgnn.txt
-#
-# Then clone/download scGNN-master and set external_tools.json:
-#   "scgnn": {
-#     "dir": "/path/to/scGNN-master",
-#     "python": "/path/to/scgnn_env/bin/python",
-#     "cuda_visible_devices": ""
-#   }
-
-numpy
-scipy
-pandas
-python-dateutil==2.8.2
-scikit-learn
-joblib==1.1.1
-threadpoolctl==3.1.0
-networkx
-torch
+# Linux x86-64 CPython 3.6.8. Install AFTER creating the Conda base.
+# Use python -m pip from scgnn_env. Keep the bundled freeze intact.
+# The historical PyPI build is torch==1.10.2. For a separate CPU build
+# see docs/environments.md. UMAP 0.3.10 ships as a pure Python sdist.
+-r environment-locks/scgnn-pip-freeze.txt
