@@ -2,8 +2,11 @@
 
 **Task-stratified benchmarking of dimensionality reduction for single-cell RNA sequencing.**
 
-scDRBench connects shared preprocessing, method-compatible inputs, embedding evaluation,
-resource monitoring, and result visualization. It is a **benchmarking framework**, not a
+scDRBench provides a unified command-line workflow for preparing single-cell data,
+running dimensionality reduction methods, evaluating embeddings and saving results.
+Method adapters handle input conversion, external execution and embedding retrieval.
+Shared cells and candidate highly variable genes support task-specific comparisons
+while preserving each model's input requirements. It is a **benchmarking framework**, not a
 new dimensionality-reduction algorithm. The ten-method panel comprises **PCA, t-SNE,
 UMAP, PHATE, PaCMAP, LocalMAP, scVI, LDVAE, CellVGAE, and scGNN**.
 
@@ -24,9 +27,11 @@ implementation details and validation scope.
 
 - [Repository structure](#repository-structure)
 - [Installation and dependencies](#installation-and-dependencies)
+- [Moving to a new Linux workstation](#moving-to-a-new-linux-workstation)
 - [Input data and preprocessing](#input-data-and-preprocessing)
 - [Benchmarking scenarios](#benchmarking-scenarios)
 - [Quick start](#quick-start)
+- [Running selected methods](#running-selected-methods)
 - [Batch benchmarking](#batch-benchmarking)
 - [Seed stability analysis](#seed-stability-analysis)
 - [Hyperparameter sensitivity analysis](#hyperparameter-sensitivity-analysis)
@@ -60,10 +65,10 @@ scDRBench/
 ├── run_hyperparameter_sensitivity.py    # one-factor-at-a-time (OFAT) study
 ├── extract_all_metrics.py               # merge batch/direct CLI metric CSVs
 ├── plot_scdrbench_nature_styles.py       # publication figure CLI
-├── requirements*.txt                   # original separate-environment recipes
+├── requirements*.txt                   # separate main and external environment recipes
 ├── external_tools.example.json         # template; local paths stay out of Git
 ├── benchmark/                          # orchestration, params, summaries, resources
-├── methods/                            # ten adapters, external helpers, legacy DCA
+├── methods/                            # ten method adapters and external helpers
 ├── preprocessing/                      # input audit, counts/log1p/HVGs/reference/sample
 ├── metrics/                            # six metrics and shared evaluation utilities
 ├── io/                                 # file helpers; dynamically loaded where needed
@@ -81,91 +86,428 @@ scDRBench/
 
 Historical packaging inventories and detailed run logs are kept outside this source
 tree in a maintainer archive; see [archived audit materials](docs/release_audit_archive.md).
-DCA is retained because the CLI and doctor still import/reference its adapter; it is not
-an eleventh method in the paper panel. The optional `io/read.py` utilities support other
+The optional `io/read.py` utilities support other
 formats, but the benchmark CLI itself reads AnnData `.h5ad` files.
 
 ## Installation and dependencies
 
-### Main environment
+For verification results, legacy wheel details and an offline scGNN alternative, see
+[environment setup](docs/environments.md). DCA is not registered in this release.
 
-Linux is the reference platform for Bash batch execution, GNU time and `/proc` process-tree
-RSS monitoring. Direct Python commands can be attempted on other platforms, but their
-memory monitoring scope differs. Keep deep-learning methods in separate environments.
+### Choose environments for the methods you need
 
-From the repository root, use one of these alternatives:
+Run scDRBench from one **main environment**, named `scDRBench_env` in the commands
+below. Install external environments only for the methods you select. The main
+environment prepares inputs, launches methods, computes metrics and saves results;
+configured external interpreters run the models that need a different dependency stack.
+
+| Methods you want to run | Required environments | External configuration |
+|---|---|---|
+| Any selection of PCA, t-SNE, UMAP, PHATE, PaCMAP and LocalMAP | `scDRBench_env` | None |
+| scVI, LDVAE, or both, optionally with main-environment methods | `scDRBench_env` + `scvi_env` | `scvi.python` and `ldvae.python` share one interpreter |
+| CellVGAE, optionally with main-environment methods | `scDRBench_env` + `cellvgae_env` | `cellvgae.python` |
+| scGNN, optionally with main-environment methods | `scDRBench_env` + `scgnn_env` | `scgnn.python` and `scgnn.dir` |
+| Any combination involving several external families | Main environment + the external environments for those families | Configure every selected family in one local JSON file |
+| All ten manuscript methods | All four environments above | All four external-method entries, with scVI and LDVAE sharing an environment |
+
+The main recipe installs the shared dependencies for all six in-process methods, even
+if a run selects only PCA. **Do not install all `requirements*.txt` files in one environment.**
+LocalMAP is provided by `pacmap.LocalMAP`; use `localpacmap` as its command-line name.
+
+For an existing workstation migration, use [Moving to a new Linux workstation](#moving-to-a-new-linux-workstation).
+For a first installation, follow the steps below and skip the external environments you
+do not need.
+
+### Obtain the repository and check the platform
+
+These instructions target **Linux x86-64** with Bash, Git and Conda. Linux also supplies
+the `/proc` interfaces used for process-tree memory monitoring. Batch resource measurements
+require GNU time, normally `/usr/bin/time`.
+
+Install [Miniforge](https://github.com/conda-forge/miniforge) or
+[Miniconda](https://www.anaconda.com/docs/getting-started/miniconda/install#linux)
+if Conda is not available. After installation, open a Conda-enabled Bash terminal.
 
 ```bash
-conda env create -f environments/main.yml
-conda activate scdrbench-main
+uname -s
+uname -m
+conda --version
+git --version
 ```
 
+The first two commands should report `Linux` and `x86_64`. Clone the repository:
+
 ```bash
-conda create -n scdrbench-main python=3.10 pip -y
-conda activate scdrbench-main
-python -m pip install -r requirements.txt
+git clone https://github.com/chenlanlanfangfang-lab/scDRBench.git scDRBench
+cd scDRBench
+export SCDRBENCH_ROOT="$PWD"
+export SCGNN_ROOT="$SCDRBENCH_ROOT/scGNN-master"
+test -f cli.py
+test -f scripts/configure_external_tools.py
+test -f "$SCGNN_ROOT/scGNN.py"
 ```
 
-The original main recipe pins NumPy 1.26.4, SciPy 1.11.4, pandas 2.1.4,
-scikit-learn 1.3.2, AnnData 0.10.8, Scanpy 1.10.2, scikit-misc 0.3.1,
-Matplotlib 3.8.4, PHATE 1.0.11, PaCMAP 0.8.0, umap-learn 0.5.7, and POT 0.9.4.
-LocalMAP is accessed as `pacmap.LocalMAP`; its CLI identifier is `localpacmap`.
+If you downloaded or copied the repository instead, enter that `scDRBench` directory
+and set the same two variables. The repository already includes `scGNN-master`; a
+separate scGNN download is not needed for this release. Run subsequent commands from
+`$SCDRBENCH_ROOT`. This is a script-based repository: use `python cli.py`, not
+`pip install scDRBench` or `pip install -e .`.
+
+### Install the main environment
+
+Use Bash on Linux x86-64 from the repository root. The recorded Python is 3.10.20.
+The PyPI build of Annoy 1.17.3 needs a working C++ compiler on Linux. On clusters,
+load the compiler module first. Use glibc 2.28 or later for the current CPU Torch
+wheels. The captured node used glibc 2.34. Keep packages from other Python
+installations off the import path.
 
 ```bash
+export PYTHONNOUSERSITE=1 PYTHONUTF8=1
+unset PYTHONPATH
+conda create -n scDRBench_env -c conda-forge python=3.10.20 pip -y
+conda activate scDRBench_env
+python -m pip install -c environment-locks/main-pip-freeze.txt -r requirements.txt
+python -m pip check
 python cli.py doctor --methods ""
 python tests/smoke_test.py
 ```
 
-Installation recipes were checked against source and captured requirements. A separate
-Windows Python 3.12.14 validation environment installed the matching scientific core pins
-and actually passed the PCA-to-six-metrics/extraction/plot workflow and toy study runs.
-The full Linux Python 3.10 Conda recipe and external deep-learning stacks were not freshly
-restored. Exact coverage is in [repository_validation.md](repository_validation.md).
+If you lack a compiler, install the matching binary with
+`conda install -n scDRBench_env -c conda-forge python-annoy=1.17.3` before pip.
+The optional `conda env create -f environments/main.yml` creates a Python 3.10
+environment with the same direct pins but allows transitive dependencies to vary.
+For closer agreement with the snapshot, use the constrained command above.
+An absent external config can produce a warning for main-only use. No external
+methods are needed for the PCA smoke test.
 
-### External environments
+### Install scVI and LDVAE together
 
-Historical environment snapshots record Python 3.10.20 for main/scVI/CellVGAE and
-Python 3.6.8 for scGNN. Capture the environment of each new run using the recording
-commands below.
+Both adapters require the same interpreter. The CPU command selects a CPU wheel
+explicitly. pip uses the historical versions as constraints, so CUDA packages in
+the inventory are not requested by the CPU recipe.
 
-| Environment | Recorded key packages | Execution route |
+```bash
+conda create -n scvi_env -c conda-forge python=3.10.20 pip -y
+conda run -n scvi_env python -m pip install -f https://download.pytorch.org/whl/cpu/torch/ "torch==2.13.0+cpu" -r requirements-scvi.txt
+conda run -n scvi_env python -m pip check
+conda run -n scvi_env python -c 'import torch, scvi, anndata; from scvi.model import SCVI, LinearSCVI; print(scvi.__version__, torch.__version__, torch.version.cuda, torch.cuda.is_available())'
+```
+
+### Install CellVGAE
+
+The CPU recipe requires Torch 2.9.0+cpu, PyG 2.8.0.post1, the matching
+`+pt29cpu` extensions, SciPy 1.13.1 and CellVGAE 0.0.1b4. The requirements
+file points pip to the [Torch CPU wheels](https://download.pytorch.org/whl/cpu/torch/)
+and [PyG wheels](https://data.pyg.org/whl/torch-2.9.0+cpu.html). It requires
+binary packages and resolves the CLI dependencies, including FAISS.
+
+```bash
+conda create -n cellvgae_env -c conda-forge python=3.10.20 pip -y
+conda run -n cellvgae_env python -m pip install -r requirements-cellvgae.txt
+conda run -n cellvgae_env python -m pip check
+conda run -n cellvgae_env python -c 'import torch, torch_scatter, torch_sparse, torch_geometric, faiss, cellvgae; print(torch.__version__, torch.version.cuda, torch.cuda.is_available())'
+conda run -n cellvgae_env python methods/_run_cellvgae_seeded.py --check
+```
+
+Use `cli.py run` for training. The framework applies the KNN Scanpy graph correction
+at runtime. Calling `python -m cellvgae` directly bypasses it. See
+[the correction notes](docs/CellVGAE_fixes.md). Keep the CPU and CUDA builds separate.
+
+### Install scGNN
+
+Use Linux x86-64. The bundled code imports the Unix `resource` module.
+The first command restores **only the Conda base**. If you already created this
+environment and saw `No module named 'numpy'`, start at step 2.
+
+```bash
+# 1. Restore the Python 3.6.8 base once.
+conda create -n scgnn_env --file environment-locks/scgnn-conda-explicit.txt -y
+
+# 2. Install the recorded pip packages, including NumPy and Torch.
+conda run -n scgnn_env python -c 'import sys; print(sys.executable, sys.version); assert sys.version_info[:3] == (3, 6, 8)'
+conda run -n scgnn_env python -m pip install --index-url https://pypi.org/simple -r requirements-scgnn.txt
+conda run -n scgnn_env python -m pip check
+conda run -n scgnn_env python -c 'import numpy, scipy, pandas, sklearn, networkx, torch, igraph, umap, numba, munkres, seaborn, tqdm; print(numpy.__version__, scipy.__version__, torch.__version__, torch.version.cuda)'
+conda run -n scgnn_env python "$PWD/scGNN-master/scGNN.py" --help
+```
+
+`requirements-scgnn.txt` includes all 30 entries in the read-only historical
+freeze. It keeps Torch 1.10.2, NumPy 1.19.5, SciPy 1.5.4, scikit-learn 0.24.2
+and python-igraph 0.8.3. Keep pip 21.2.2, setuptools 58.0.4 and wheel 0.37.1.
+PyPI distributes UMAP 0.3.10 as a pure Python source archive. A global
+`--only-binary=:all:` will block that package. The vendored upstream
+`scGNN-master/requirements.txt` has different versions. The 128D adapter uses
+the Python embedding entry point and does not invoke the upstream R preprocessing.
+
+Continue with interpreter configuration, doctor and the small run below.
+
+### Connect the installed external environments
+
+Activate the main environment and run **one** profile. Configuration writes a complete
+local JSON file. A narrower profile replaces previous entries. Back up custom local
+settings first. Use the actual environment names on your machine. Empty names disable
+unused families. LDVAE and scVI share an interpreter. Use absolute paths for scGNN,
+including input and output, because its child process runs inside the source directory.
+
+```bash
+conda activate scDRBench_env
+export SCDRBENCH_ROOT="$PWD"
+export SCGNN_ROOT="$PWD/scGNN-master"
+```
+
+**Only scGNN**
+
+```bash
+python scripts/configure_external_tools.py --scvi-env "" --cellvgae-env "" --scgnn-env scgnn_env --scgnn-dir "$SCGNN_ROOT"
+python cli.py doctor --methods scgnn --external-config external_tools.local.json --strict
+python tests/smoke_methods.py --methods scgnn --external-config external_tools.local.json
+```
+
+**Only scVI and LDVAE**
+
+```bash
+python scripts/configure_external_tools.py --scvi-env scvi_env --cellvgae-env "" --scgnn-env ""
+python cli.py doctor --methods "scvi ldvae" --external-config external_tools.local.json --strict
+python tests/smoke_methods.py --methods scvi ldvae --external-config external_tools.local.json
+```
+
+**Only CellVGAE**
+
+```bash
+python scripts/configure_external_tools.py --scvi-env "" --cellvgae-env cellvgae_env --scgnn-env ""
+python cli.py doctor --methods cellvgae --external-config external_tools.local.json --strict
+python tests/smoke_methods.py --methods cellvgae --external-config external_tools.local.json
+```
+
+**All four environments**
+
+```bash
+python scripts/configure_external_tools.py --scvi-env scvi_env --cellvgae-env cellvgae_env --scgnn-env scgnn_env --scgnn-dir "$SCGNN_ROOT"
+cat external_tools.local.json
+python cli.py doctor --methods "scvi ldvae cellvgae scgnn" --external-config external_tools.local.json --strict
+python tests/smoke_methods.py --methods pca tsne umap phate pacmap localpacmap scvi ldvae cellvgae scgnn --external-config external_tools.local.json
+```
+
+For a subset, replace each unused environment name with `""`, then include only
+the installed external methods in the quoted doctor list. The smoke test takes
+separate names. To check just the six main methods, run
+`python tests/smoke_methods.py --methods pca tsne umap phate pacmap localpacmap`.
+
+The test runs real CPU embeddings with 160 synthetic cells, 100 HVGs and a
+100-cell evaluation sample. It checks the dimensions (2, 20 or 128), six finite
+metrics, parameters, successful resource logging and the CellVGAE graph correction
+when applicable. Each invocation creates a new directory under `results/`.
+Doctor checks imports and interfaces without training. A successful doctor check
+alone cannot establish numerical reproducibility.
+
+`external_tools.local.json` stores absolute paths to this machine's interpreters and
+the scGNN source. It does not install environments. It is ignored by Git and should
+be regenerated when the repository, Conda prefix or workstation changes. For
+non-Conda environments, copy `external_tools.example.json` to this local filename
+and fill the relevant `python` and `dir` entries with existing absolute paths.
+
+At run time, explicit interpreter flags such as `--scvi-python` override configured
+interpreter paths. Config files are searched in this order: `--external-config`,
+`SCDRBENCH_EXTERNAL_CONFIG`, repository/current-directory `external_tools.local.json`,
+then legacy `external_tools.json`. Environment variables or the active runtime are
+fallbacks for method settings not supplied by the selected config. An explicitly
+selected missing config is an error.
+
+You can make the config available to batch commands from any working directory:
+
+```bash
+export SCDRBENCH_EXTERNAL_CONFIG="$SCDRBENCH_ROOT/external_tools.local.json"
+```
+
+For VS Code, open the `scDRBench` directory and select the interpreter belonging to
+`scDRBench_env`. Keep the main environment active for all CLI commands; the adapters
+launch external Python executables automatically, so manual environment switching
+between methods is unnecessary.
+
+### CPU and GPU execution
+
+`cli.py run` defaults to `--compute-mode cpu`; the manuscript batch and study plans
+use `auto`. CPU examples in this README are installation checks, not substitutions
+for the paper's runtime experiment settings. The generated scGNN configuration sets
+`cuda_visible_devices` to an empty string, so that family remains CPU-based unless
+you explicitly change its device setting.
+
+For an external environment that should use a GPU, inspect its PyTorch runtime:
+
+```bash
+nvidia-smi
+conda run -n scvi_env python -c 'import torch; print("PyTorch", torch.__version__); print("CUDA build", torch.version.cuda); print("CUDA available", torch.cuda.is_available())'
+```
+
+Run the second command only for environments you installed; use `cellvgae_env` to
+inspect CellVGAE. A CUDA build string does not establish GPU availability. CPU
+PyTorch correctly reports no CUDA build and `CUDA available: False`. Use a matching
+GPU build and compatible driver before selecting GPU execution; the CellVGAE CPU
+recipe must not be combined with CUDA PyG wheels.
+
+### Recorded environments and verification scope
+
+| Environment | Recorded Python | Recorded key packages |
 |---|---|---|
-| Main | versions above | in-process PCA, t-SNE, UMAP, PHATE, PaCMAP, LocalMAP |
-| scVI / LDVAE | scvi-tools 1.3.3, torch 2.13.0, NumPy 2.2.6, SciPy 1.15.3, AnnData 0.11.4 | configured Python → `_run_scvi_external.py` |
-| CellVGAE | cellvgae 0.0.1b4, torch 2.9.0+cpu, torch-geometric 2.8.0.post1, NumPy 2.2.6, SciPy 1.13.1 | configured Python → corrected runtime launcher |
-| scGNN | torch 1.10.2, NumPy 1.19.5, SciPy 1.5.4, scikit-learn 0.24.2, networkx 2.5.1 | Python 3.6.8 → vendored `scGNN.py` |
+| Main | 3.10.20 | Main scientific pins listed above |
+| scVI / LDVAE | 3.10.20 | scvi-tools 1.3.3; torch 2.13.0; NumPy 2.2.6; SciPy 1.15.3; AnnData 0.11.4 |
+| CellVGAE | 3.10.20 | cellvgae 0.0.1b4; torch 2.9.0+cpu; torch-geometric 2.8.0.post1; NumPy 2.2.6; SciPy 1.13.1 |
+| scGNN | 3.6.8 | torch 1.10.2; NumPy 1.19.5; SciPy 1.5.4; scikit-learn 0.24.2; networkx 2.5.1 |
 
-The scVI pip snapshot does not preserve a CUDA wheel suffix/index. Check CUDA
-availability in the selected runtime environment. No GPU is required for the toy workflow. `--compute-mode cpu`
-requests CPU for supported deep adapters; `auto` allows their runtime defaults. CUDA-enabled
-execution requires a matching driver/PyTorch/PyG stack and must be captured separately.
+These versions come from `environment-locks`, which records an environment capture;
+individual manuscript runs are traced through their own parameter and resource logs.
+The historical scVI freeze includes CUDA 13 packages but does not retain the Torch
+wheel suffix or installation index. Fresh CPU installation and recorded CUDA-stack
+restoration are therefore described separately.
 
-For a new scVI/LDVAE environment, the following uses the recorded scvi-tools version
-and the existing dependency recipe; PyTorch must be installed for the target hardware:
+The repository's release validation includes a Windows scientific-core workflow and
+small PCA/t-SNE, metric, plotting, seed and parameter tests. It does not constitute a
+fresh installation/training test of every Linux external environment. Check imports,
+run `doctor` for the selected methods, and complete a small actual embedding run on
+the target workstation before launching a large study. See
+[repository validation](repository_validation.md) and [environment records](docs/environments.md).
+
+## Moving to a new Linux workstation
+
+Use this route when scDRBench already runs on another workstation and you want to
+restore that installation. Preserve the working source and package records, restore
+only the environments needed for your method selection, and regenerate machine-local
+paths. Conda explicit files target a particular operating system and architecture;
+see the [Conda environment documentation](https://docs.conda.io/projects/conda/en/stable/user-guide/tasks/manage-environments.html).
+
+### Prepare the working installation on the old workstation
+
+Activate its main environment, enter the working repository and capture fresh records
+to a new directory. Environment names and absolute paths can differ between workstations.
 
 ```bash
-conda create -n scvi_env python=3.10 pip -y
-conda activate scvi_env
-python -m pip install "scvi-tools==1.3.3" -r requirements-scvi.txt
+conda activate scDRBench_env
+cd /absolute/path/to/scDRBench
+export SCDRBENCH_ROOT="$PWD"
+python scripts/capture_environment.py --external-config external_tools.local.json --output results/environment_old
 ```
 
-This is a fresh-install route, not an exact historical restore: the requirements file
-contains unpinned transitive dependencies. See [environment records](docs/environments.md)
-for restoration and verification, including the dedicated PyG wheel index needed by
-CellVGAE and the older scGNN stack. Do not install all requirements files into one environment.
+For a main-only installation without a local config, omit `--external-config`. The
+capture script records the active main interpreter and the external interpreters
+specified in the local config; LDVAE is recorded as sharing the scVI environment.
+Inspect `results/environment_old/manifest.json`, including both Python and package-export
+return codes, and retain the source commit or source-file checksums with the capture.
 
-After creating the external environments, reactivate the main environment and configure:
+The current script uses `pip freeze --all`. If a freeze file contains `@ file://...`
+or an editable local path, copy that package's source or regenerate a portable package
+inventory on the **old** workstation while it is still available. For example:
 
 ```bash
-python scripts/configure_external_tools.py --scvi-env scvi_env --cellvgae-env cellvgae_env --scgnn-env scgnn_env --dca-env "" --scgnn-dir "$PWD/scGNN-master"
-python cli.py doctor --methods "scvi ldvae cellvgae scgnn" --external-config external_tools.local.json
+conda run -n scDRBench_env python -m pip list --format=freeze > results/environment_old/main-portable-list.txt
+conda run -n scvi_env python -m pip list --format=freeze > results/environment_old/scvi-portable-list.txt
 ```
 
-Alternatively copy `external_tools.example.json` to `external_tools.local.json` and fill
-its `python`/`dir` fields with real absolute paths. A null value is not an installed environment.
-Configuration search order is explicit `--external-config`, `SCDRBENCH_EXTERNAL_CONFIG`,
-project/current-directory `external_tools.local.json`, then legacy `external_tools.json`.
-CLI interpreter overrides take precedence over configured paths.
+Run the corresponding export for `cellvgae_env` or `scgnn_env` only if installed.
+These lists are separate inspection copies. Keep the original capture intact.
+Retain custom source packages separately: a version list alone cannot reconstruct
+unpublished local modifications.
+
+Copy the complete working `scDRBench` source, `scGNN-master`, environment records and
+the required input data to the new workstation. Existing large datasets and results
+are not part of a Git clone and must be transferred separately. For example, from
+the old workstation, after replacing the SSH user, host and destination:
+
+```bash
+rsync -av --exclude='.git/' "$SCDRBENCH_ROOT/" USER@NEW_HOST:/absolute/path/to/scDRBench/
+```
+
+If you clone a clean repository instead, check out the source revision corresponding
+to the working installation and copy the environment capture and input data separately.
+Keep old scientific results in their own directories when validating new runs.
+
+### Restore the main and selected external environments
+
+Use Bash on Linux x86-64 from the repository root. For a clean install or an
+unavailable URL, see the [installation guide](docs/environments.md). For a
+migration, use a new name for each environment already present. Substitute those
+names consistently in the commands and configuration.
+
+```bash
+export SCDRBENCH_ROOT="$PWD" SCGNN_ROOT="$PWD/scGNN-master"
+export RESTORE_DIR="$PWD/environment-locks"
+# For your own capture, set RESTORE_DIR to that new directory instead.
+ls "$RESTORE_DIR"
+grep -nE 'file://|^-e ' "$RESTORE_DIR"/*-pip-freeze.txt || true
+```
+
+Resolve any local-source references before installing. Use these pairs for the
+**shipped inventories**. Run each pair only for an environment you need. Conda
+explicit restores a base. The second step installs the pip-managed scientific stack.
+
+```bash
+conda create -n scDRBench_env --file "$RESTORE_DIR/main-conda-explicit.txt" -y
+conda run -n scDRBench_env python -m pip install -r "$RESTORE_DIR/main-pip-freeze.txt"
+conda run -n scDRBench_env python -m pip check
+```
+
+```bash
+conda create -n scgnn_env --file "$RESTORE_DIR/scgnn-conda-explicit.txt" -y
+conda run -n scgnn_env python -m pip install --index-url https://pypi.org/simple -r "$RESTORE_DIR/scgnn-pip-freeze.txt"
+conda run -n scgnn_env python -m pip check
+conda run -n scgnn_env python "$PWD/scGNN-master/scGNN.py" --help
+```
+
+```bash
+conda create -n cellvgae_env --file "$RESTORE_DIR/cellvgae-conda-explicit.txt" -y
+conda run -n cellvgae_env python -m pip install --only-binary=:all: -f https://download.pytorch.org/whl/cpu/torch/ -f https://data.pyg.org/whl/torch-2.9.0+cpu.html -r "$RESTORE_DIR/cellvgae-pip-freeze.txt"
+conda run -n cellvgae_env python -m pip check
+conda run -n cellvgae_env python methods/_run_cellvgae_seeded.py --check
+```
+
+The shipped scVI snapshot includes NVIDIA CUDA 13 packages. Its original Torch
+index is unknown. The following is a **candidate Linux CUDA-stack reconstruction**
+using PyPI's 2.13.0 distribution and the recorded CUDA dependencies. Validate the
+driver and PyTorch device separately. For CPU use the fresh scVI recipe instead.
+
+```bash
+conda create -n scvi_env --file "$RESTORE_DIR/scvi-conda-explicit.txt" -y
+conda run -n scvi_env python -m pip install --index-url https://pypi.org/simple -r "$RESTORE_DIR/scvi-pip-freeze.txt"
+conda run -n scvi_env python -m pip check
+nvidia-smi
+conda run -n scvi_env python -c 'import torch; from scvi.model import SCVI, LinearSCVI; print(torch.__version__, torch.version.cuda, torch.cuda.is_available()); assert torch.cuda.is_available()'
+```
+
+For a private capture use its own build indexes, version suffixes, device settings
+and custom sources. Review its manifest for shared interpreters and failed exports.
+Never substitute a CPU stack for a CUDA run without recording the change.
+
+### Regenerate paths and validate the new workstation
+
+Activate the restored main environment and use the configuration command for your
+[selected environments](#connect-the-installed-external-environments). Do not reuse
+the old workstation's interpreter paths. For all external families:
+
+```bash
+conda activate scDRBench_env
+cd "$SCDRBENCH_ROOT"
+python scripts/configure_external_tools.py --scvi-env scvi_env --cellvgae-env cellvgae_env --scgnn-env scgnn_env --scgnn-dir "$SCGNN_ROOT"
+export SCDRBENCH_EXTERNAL_CONFIG="$SCDRBENCH_ROOT/external_tools.local.json"
+python cli.py doctor --methods "scvi ldvae cellvgae scgnn" --external-config "$SCDRBENCH_EXTERNAL_CONFIG" --strict
+python tests/smoke_test.py
+```
+
+For a partial installation, use only the corresponding config and `doctor` method
+list; main-only users use `doctor --methods ""`. Main package/API checks and the
+selected external checks should pass. Unselected external methods do not need to be installed. Follow the [selected-method examples](#running-selected-methods)
+with a small input to test actual training and output retrieval, then inspect the
+metrics, embedding dimensions and method parameters.
+
+Save new records after verification, keeping the old capture:
+
+```bash
+python scripts/capture_environment.py --external-config external_tools.local.json --output results/environment_new
+```
+
+Main-only users omit `--external-config`. Also record actual hardware, CPU/RAM
+allocation, thread settings and the CUDA diagnostics for each relevant environment.
+Use persistent output storage and a fresh run directory. Import checks alone do not
+test training; matching package versions does not establish equality of all numerical
+outputs or runtimes across hardware.
 
 ## Input data and preprocessing
 
@@ -210,12 +552,23 @@ column is recommended, especially for renamed files.
 
 ## Benchmarking scenarios
 
+The manuscript uses `--mode benchmark`, up to 2,000 candidate HVGs and an evaluation
+sample of up to 1,000 cells. Evaluation sampling and K-means use seed 2025. Main batch
+and supplied study plans use `--compute-mode auto`; model-seed stability uses five
+seeds, and OFAT varies one parameter at a time. The task-specific method sets are:
+
 | Comparison | Methods | Output dimensionality |
 |---|---|---|
 | 2D representation | PCA, t-SNE, UMAP, PHATE, PaCMAP, LocalMAP, scVI, LDVAE, CellVGAE | explicit `--dims 2` |
 | Unified multidimensional representation | PCA, UMAP, scVI, LDVAE, CellVGAE | explicit `--dims 20` |
 | Dimension sensitivity | the same five representation methods | explicit 20, 32 and 50, analyzed separately |
 | Method-specific configurations | all ten | omit `--dims`; see defaults below |
+
+The nine 2D methods can directly generate 2D embeddings. The study evaluates t-SNE,
+PHATE, PaCMAP and LocalMAP for visualisation, while the five-method multidimensional
+set reflects analytical use and computational feasibility. UMAP enters both tasks.
+These are study comparison choices, not a claim that all other methods lack
+higher-dimensional implementations.
 
 **scGNN does not participate in the 2D or unified 20D/32D/50D comparisons.** The dimension
 policy rejects any request other than its native 128D. Explicit dimensions apply to
@@ -288,6 +641,86 @@ stability plotting functions enforce the three paper dataset IDs and five paper 
 they do not accept arbitrary toy dataset IDs. Inspect the toy summary CSVs directly.
 The publication hyperparameter profile plot likewise requires the five prescribed paper
 datasets; inspect toy HP summary CSVs directly rather than passing them to that plot mode.
+
+## Running selected methods
+
+All commands below run from **`scDRBench_env`**, including commands for external
+methods. Use a quoted, space-separated list such as `--methods "pca umap scvi"`;
+the framework dispatches each method to the appropriate environment. Explicit method
+selection avoids the CLI defaults invoking external methods you did not install.
+
+After the quick start has created `data/example/Cells_160.h5ad`, define shared arguments
+in the same Bash session:
+
+```bash
+conda activate scDRBench_env
+cd "$SCDRBENCH_ROOT"
+COMMON_ARGS=(
+  --input "$PWD/data/example/Cells_160.h5ad"
+  --data-type simulation --label-key Group
+  --hvg 100 --metric-sample 100
+  --seed 2025 --evaluation-seed 2025
+  --mode benchmark --compute-mode cpu
+  --metrics "pairwise_distance_spearman EMD ARI silhouette trustworthiness_continuity"
+)
+```
+
+These small checks use 100 HVGs and 100 evaluation cells. The manuscript uses up to
+2,000 HVGs and 1,000 evaluation cells; its full dataset and study settings are described
+in the sections below. Use a fresh output directory for each new experiment.
+
+| Example selection | Environments to install | Example output dimensions |
+|---|---|---|
+| PCA alone | Main | 2D or 20D |
+| PCA, UMAP, PaCMAP and LocalMAP | Main | 2D |
+| scVI and LDVAE | Main + scVI | 20D |
+| CellVGAE alone | Main + CellVGAE | 2D or 20D |
+| PCA, UMAP, scVI, LDVAE and CellVGAE | Main + scVI + CellVGAE | Unified 20D, 32D or 50D |
+| scGNN alone | Main + scGNN | 128D |
+| All ten | Main + all three external environments | Omit `--dims` for method-specific outputs |
+
+Run only the examples corresponding to your installed environments:
+
+```bash
+# One method in the main environment.
+python cli.py run "${COMMON_ARGS[@]}" --methods pca --dims 20 --output results/selected/pca_20D
+
+# Several main-environment methods in one command.
+python cli.py run "${COMMON_ARGS[@]}" --methods "pca umap pacmap localpacmap" --dims 2 --output results/selected/visualisation_2D
+
+# Two methods sharing one external environment.
+python cli.py run "${COMMON_ARGS[@]}" --methods "scvi ldvae" --dims 20 --external-config external_tools.local.json --output results/selected/scvi_ldvae_20D
+
+# CellVGAE through the corrected framework launcher.
+python cli.py run "${COMMON_ARGS[@]}" --methods cellvgae --dims 2 --external-config external_tools.local.json --output results/selected/cellvgae_2D
+
+# The manuscript's five-method multidimensional set.
+python cli.py run "${COMMON_ARGS[@]}" --methods "pca umap scvi ldvae cellvgae" --dims 20 --external-config external_tools.local.json --output results/selected/unified_20D
+
+# scGNN retains its native output width.
+python cli.py run "${COMMON_ARGS[@]}" --methods scgnn --dims 128 --external-config external_tools.local.json --output "$PWD/results/selected/scgnn_128D"
+
+# All ten methods at their method-specific dimensions.
+python cli.py run "${COMMON_ARGS[@]}" --methods "pca tsne umap phate pacmap localpacmap scvi ldvae cellvgae scgnn" --external-config external_tools.local.json --output "$PWD/results/selected/method_specific"
+```
+
+For scVI alone, replace `"scvi ldvae"` with `scvi`; the same applies to any subset
+within a supported task. `--dims "20 32 50"` requests all three dimensions for every
+selected method. Restrict that comparison to the five multidimensional methods in
+the manuscript. Do not combine scGNN with `--dims 2`, `20`, `32` or `50`.
+
+Each direct CLI command creates dataset-prefixed embeddings, metrics, parameters and
+method resource records in its output directory. A multi-method command combines its
+selected methods in those files; it does not create a method subdirectory for each one.
+The publication extractor expects separate method directories, so use the
+[batch runner](#batch-benchmarking) for full multi-method figure reproduction.
+
+To analyse your own data, replace the input path and label key with the actual file
+and `adata.obs` column, and select the supported dimensions you need. Use
+`--mode benchmark` for comparisons aligned with the paper. For flexible analysis,
+`--mode tool` permits method-specific invocation settings: it passes a supplied
+`--batch-key` to scVI/LDVAE and enables PHATE's internal `n_pca=100`. Input counts
+and expression-layer requirements still apply in both modes.
 
 ## Batch benchmarking
 
@@ -403,11 +836,20 @@ Each run stores `experiment_config.json`, `method_params.json`, `run_status.json
 and prefixed metrics/parameter files. Root files include `sensitivity_run_manifest.csv`
 and `sensitivity_plan_resolved.json`. `summary/` contains `sensitivity_metrics_long.csv`,
 parameter/metric/overall summaries, method resources, run status, failures and metric errors.
-Tables record raw differences from reference and direction-adjusted responses; for EMD,
-an increase in the raw metric represents deterioration. Silhouette also has a range-based
-normalization in the summary code: inspect named columns rather than treating all deltas
-as raw values. These single-run OFAT responses do not isolate parameter effects from all
-random variation, particularly for unseeded CellVGAE. Resume checks include its execution hash.
+The manuscript parameter profiles use original metric differences: perturbed minus
+reference for the five higher-is-better metrics, and reference minus perturbed for
+EMD. Positive direction-adjusted changes indicate improvement. Curves show each metric
+separately and the median at each parameter level across five datasets; Silhouette
+scores are untransformed in these plots. Raw EMD itself remains lower-is-better.
+
+The software additionally writes cross-metric sensitivity summaries using `analysis_*`
+columns. Only in those columns, Silhouette score is mapped to `(s + 1)/2`, so its
+analysis change is half the original change. The detailed table retains `value`,
+`reference_value`, `raw_delta` and `oriented_delta` for the manuscript profiles.
+These auxiliary summaries are separate from the paper's per-metric curves and
+rank-based performance scores. Ordinary OFAT runs do not explicitly control CellVGAE's
+model seed; repeat runs when separating parameter effects from random variation.
+Resume checks include the CellVGAE execution hash.
 
 ## Metrics extraction
 
@@ -500,8 +942,9 @@ paper figure numbers; the author must confirm that mapping against the submitted
 
 ## Evaluation metrics
 
-All six metrics use the same cells and gene candidate set for the corresponding task.
-Structural reference distances use the selected log1p HVGs, standardized with all-cell
+Each comparison starts from shared cells and a common candidate gene set. Metric-specific
+evaluation subsets are described below. Structural reference distances use the selected
+log1p HVGs, standardized with all-cell
 gene means/sample SDs (`ddof=1`), then materialized only for the evaluation subset.
 The current code caps values **above +10 only** (`np.minimum`), not symmetric ±10 clipping.
 The reference is standardized expression, not an independently known biological geometry.
@@ -510,10 +953,10 @@ The reference is standardized expression, not an independently known biological 
 |---|---|---|
 | Trustworthiness | penalizes low-dimensional neighbors that were not close in the reference; higher is better | sklearn trustworthiness, Euclidean distance, k=30 |
 | Continuity | assesses reference neighbors lost in the embedding; higher is better | same sklearn function with high/low inputs reversed, k=30 |
-| ARI | agreement between recovered groups and reference labels; higher is better | KMeans on all labeled embedding rows, known reference class count, n_init=20, evaluation seed |
-| Silhouette | separation/compactness of reference-labeled groups; higher is better | Euclidean silhouette on a label-stratified sample, default up to 1000 cells, min 2 per class when feasible |
+| Adjusted Rand index (ARI) | agreement between recovered groups and reference labels; higher is better | KMeans on all labeled embedding rows, known reference class count, n_init=20, evaluation seed |
+| Silhouette score | separation/compactness of reference-labeled groups; higher is better | Euclidean silhouette on a label-stratified sample, default up to 1000 cells, min 2 per class when feasible |
 | EMD | difference between high/low pairwise distance distributions; lower is better | each distance vector independently min–max normalized, then 1D Wasserstein (POT; SciPy fallback) |
-| Pairwise distance Spearman | preserves the ordering of distances between corresponding cell pairs; higher is better | Spearman correlation of Euclidean `pdist` vectors |
+| Pairwise distance Spearman correlation | preserves the ordering of distances between corresponding cell pairs; higher is better | Spearman correlation of Euclidean `pdist` vectors |
 
 Trustworthiness, continuity, EMD and distance Spearman share the fixed uniform evaluation
 sample (`obs['metric_sample_1000']`). Silhouette uses its own deterministic stratified
@@ -638,6 +1081,14 @@ and validation scope are documented in
 
 | Symptom | Check / action |
 |---|---|
+| `conda: command not found` | install Conda, initialise the Bash shell and open a new terminal; verify `conda --version` before environment creation |
+| `invalid choice: doctor` | check that the terminal is in the current `scDRBench` source copy, rather than an older installation |
+| Configured Python cannot be found | regenerate `external_tools.local.json` on this workstation using the installed environment names |
+| scGNN cannot import NumPy | Run step 2 of [Install scGNN](#install-scgnn) using the target interpreter. Then check pip, doctor and the 128D run. |
+| Conda restore succeeds but `import scvi` fails | restore the corresponding pip inventory too; an explicit Conda file does not include pip-managed packages |
+| CellVGAE `.A` attribute error | retain SciPy 1.13.1 in `cellvgae_env` and run the corrected-launcher check |
+| CellVGAE `IndexFlatL2` / `nprobe` error | verify the adapter is using `KNN Scanpy`; use this release's adapter and corrected launcher rather than the Faiss path |
+| Unused external methods reported as unconfigured | call `doctor --methods` with only the external methods selected for your analysis |
 | `ModuleNotFoundError` | activate the main environment for orchestration; configure external interpreters separately; use `python -m pip` |
 | HVG fallback or LOESS failure | install the recorded scikit-misc version; inspect count integrity, constant genes, sample size and input QC; do not silently switch the study recipe |
 | Count audit rejects `.X` | provide original counts in `layers['counts']`; normalized/scaled expression cannot be relabeled as counts |
