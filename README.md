@@ -27,6 +27,7 @@ implementation details and validation scope.
 
 - [Repository structure](#repository-structure)
 - [Installation and dependencies](#installation-and-dependencies)
+  - [Configure external tools and verify your installation](#connect-the-installed-external-environments)
 - [Moving to a new Linux workstation](#moving-to-a-new-linux-workstation)
 - [Input data and preprocessing](#input-data-and-preprocessing)
 - [Benchmarking scenarios](#benchmarking-scenarios)
@@ -96,27 +97,23 @@ For verification results, legacy wheel details and an offline scGNN alternative,
 
 ### Choose environments for the methods you need
 
-Run scDRBench from one **main environment**, named `scDRBench_env` in the commands
-below. Install external environments only for the methods you select. The main
-environment prepares inputs, launches methods, computes metrics and saves results;
-configured external interpreters run the models that need a different dependency stack.
+Start with [the main environment](#install-the-main-environment). It runs PCA,
+t-SNE, UMAP, PHATE, PaCMAP and LocalMAP. Use `localpacmap` for LocalMAP on the
+command line. If you only need these six methods, the main environment is sufficient.
 
-| Methods you want to run | Required environments | External configuration |
+For additional methods, install the corresponding environments **separately**.
+
+| Additional methods | Conda environment | Installation |
 |---|---|---|
-| Any selection of PCA, t-SNE, UMAP, PHATE, PaCMAP and LocalMAP | `scDRBench_env` | None |
-| scVI, LDVAE, or both, optionally with main-environment methods | `scDRBench_env` + `scvi_env` | `scvi.python` and `ldvae.python` share one interpreter |
-| CellVGAE, optionally with main-environment methods | `scDRBench_env` + `cellvgae_env` | `cellvgae.python` |
-| scGNN, optionally with main-environment methods | `scDRBench_env` + `scgnn_env` | `scgnn.python` and `scgnn.dir` |
-| Any combination involving several external families | Main environment + the external environments for those families | Configure every selected family in one local JSON file |
-| All ten manuscript methods | All four environments above | All four external-method entries, with scVI and LDVAE sharing an environment |
+| scVI and LDVAE | `scvi_env` (shared) | [Install scVI and LDVAE](#install-scvi-and-ldvae-together) |
+| CellVGAE | `cellvgae_env` | [Install CellVGAE](#install-cellvgae) |
+| scGNN | `scgnn_env` | [Install scGNN](#install-scgnn) |
 
-The main recipe installs the shared dependencies for all six in-process methods, even
-if a run selects only PCA. **Do not install all `requirements*.txt` files in one environment.**
-LocalMAP is provided by `pacmap.LocalMAP`; use `localpacmap` as its command-line name.
+**For all ten methods**, install the main environment and all three external
+environments, then [configure their paths once](#connect-the-installed-external-environments).
+Run scDRBench from `scDRBench_env`. It launches each external interpreter for you.
 
-For an existing workstation migration, use [Moving to a new Linux workstation](#moving-to-a-new-linux-workstation).
-For a first installation, follow the steps below and skip the external environments you
-do not need.
+For an existing installation, see [Moving to a new Linux workstation](#moving-to-a-new-linux-workstation).
 
 ### Obtain the repository and check the platform
 
@@ -142,16 +139,27 @@ git clone https://github.com/chenlanlanfangfang-lab/scDRBench.git scDRBench
 cd scDRBench
 export SCDRBENCH_ROOT="$PWD"
 export SCGNN_ROOT="$SCDRBENCH_ROOT/scGNN-master"
-test -f cli.py
-test -f scripts/configure_external_tools.py
-test -f "$SCGNN_ROOT/scGNN.py"
 ```
 
-If you downloaded or copied the repository instead, enter that `scDRBench` directory
-and set the same two variables. The repository already includes `scGNN-master`; a
-separate scGNN download is not needed for this release. Run subsequent commands from
-`$SCDRBENCH_ROOT`. This is a script-based repository: use `python cli.py`, not
-`pip install scDRBench` or `pip install -e .`.
+If you downloaded a ZIP, open the extracted directory containing `cli.py` and
+run the two `export` commands above. Run the following check from that directory.
+
+```bash
+for file in cli.py scripts/configure_external_tools.py tests/smoke_methods.py \
+            scGNN-master/scGNN.py scGNN-master/util_function.py
+do
+  if test -f "$file"; then
+    echo "[PASS] $file"
+  else
+    echo "[MISSING] $file"
+  fi
+done
+```
+
+Each file should be at the path shown. If a required file is missing, check the
+extracted folder and repository version before continuing. The two files under
+`scGNN-master/` are needed only for scGNN. Run the commands below from the
+repository root using `python cli.py`.
 
 ### Install the main environment
 
@@ -177,8 +185,9 @@ If you lack a compiler, install the matching binary with
 The optional `conda env create -f environments/main.yml` creates a Python 3.10
 environment with the same direct pins but allows transitive dependencies to vary.
 For closer agreement with the snapshot, use the constrained command above.
-An absent external config can produce a warning for main-only use. No external
-methods are needed for the PCA smoke test.
+The `[WARN] external.config` message about a missing local file is expected
+before the external tools are configured. If you only need the six main methods,
+continue to [Quick start](#quick-start) once the PCA smoke test passes.
 
 ### Install scVI and LDVAE together
 
@@ -243,68 +252,135 @@ Continue with interpreter configuration, doctor and the small run below.
 
 ### Connect the installed external environments
 
-Activate the main environment and run **one** profile. Configuration writes a complete
-local JSON file. A narrower profile replaces previous entries. Back up custom local
-settings first. Use the actual environment names on your machine. Empty names disable
-unused families. LDVAE and scVI share an interpreter. Use absolute paths for scGNN,
-including input and output, because its child process runs inside the source directory.
+Using only the six main methods? Go directly to [Quick start](#quick-start).
+
+**Choose one setup for this computer.** Each successful configuration command
+writes a complete `external_tools.local.json`. Running a second option replaces
+the first, so include every external environment you want to keep. Back up any
+manual edits before regenerating the file.
+
+From the repository root, activate the main environment.
 
 ```bash
 conda activate scDRBench_env
-export SCDRBENCH_ROOT="$PWD"
-export SCGNN_ROOT="$PWD/scGNN-master"
 ```
 
-**Only scGNN**
+#### All ten methods
+
+Use this option if you installed `scvi_env`, `cellvgae_env` and `scgnn_env` under
+those names. The script looks them up in Conda and uses the bundled
+`scGNN-master/` directory by default.
+
+**1. Generate the configuration once.**
 
 ```bash
-python scripts/configure_external_tools.py --scvi-env "" --cellvgae-env "" --scgnn-env scgnn_env --scgnn-dir "$SCGNN_ROOT"
-python cli.py doctor --methods scgnn --external-config external_tools.local.json --strict
-python tests/smoke_methods.py --methods scgnn --external-config external_tools.local.json
+python scripts/configure_external_tools.py
 ```
 
-**Only scVI and LDVAE**
+Wait for `Wrote:` followed by the path to `external_tools.local.json`.
+If an environment is missing, check `conda env list` or choose a partial setup below.
+
+**2. Verify the installation.**
 
 ```bash
-python scripts/configure_external_tools.py --scvi-env scvi_env --cellvgae-env "" --scgnn-env ""
-python cli.py doctor --methods "scvi ldvae" --external-config external_tools.local.json --strict
-python tests/smoke_methods.py --methods scvi ldvae --external-config external_tools.local.json
-```
-
-**Only CellVGAE**
-
-```bash
-python scripts/configure_external_tools.py --scvi-env "" --cellvgae-env cellvgae_env --scgnn-env ""
-python cli.py doctor --methods cellvgae --external-config external_tools.local.json --strict
-python tests/smoke_methods.py --methods cellvgae --external-config external_tools.local.json
-```
-
-**All four environments**
-
-```bash
-python scripts/configure_external_tools.py --scvi-env scvi_env --cellvgae-env cellvgae_env --scgnn-env scgnn_env --scgnn-dir "$SCGNN_ROOT"
-cat external_tools.local.json
-python cli.py doctor --methods "scvi ldvae cellvgae scgnn" --external-config external_tools.local.json --strict
+python cli.py doctor --methods "scvi ldvae cellvgae scgnn" --external-config external_tools.local.json --strict &&
 python tests/smoke_methods.py --methods pca tsne umap phate pacmap localpacmap scvi ldvae cellvgae scgnn --external-config external_tools.local.json
 ```
 
-For a subset, replace each unused environment name with `""`, then include only
-the installed external methods in the quoted doctor list. The smoke test takes
-separate names. To check just the six main methods, run
-`python tests/smoke_methods.py --methods pca tsne umap phate pacmap localpacmap`.
+After the tests pass, skip the partial setups and continue to [Quick start](#quick-start).
 
-The test runs real CPU embeddings with 160 synthetic cells, 100 HVGs and a
-100-cell evaluation sample. It checks the dimensions (2, 20 or 128), six finite
-metrics, parameters, successful resource logging and the CellVGAE graph correction
-when applicable. Each invocation creates a new directory under `results/`.
-Doctor checks imports and interfaces without training. A successful doctor check
-alone cannot establish numerical reproducibility.
+#### Selected external environments
 
-`external_tools.local.json` stores absolute paths to this machine's interpreters and
-the scGNN source. It does not install environments. It is ignored by Git and should
-be regenerated when the repository, Conda prefix or workstation changes. For
-non-Conda environments, copy `external_tools.example.json` to this local filename
-and fill the relevant `python` and `dir` entries with existing absolute paths.
+Expand **one** matching option. Each block writes the configuration and then
+tests the selected external methods. An empty name (`""`) disables that
+environment. The other names use the defaults above. If you use custom names, add the relevant flags to the first command, for
+example `--scvi-env my_scvi`, `--cellvgae-env my_cellvgae` or `--scgnn-env my_scgnn`.
+
+<details>
+<summary>scVI and LDVAE only</summary>
+
+```bash
+python scripts/configure_external_tools.py --cellvgae-env "" --scgnn-env "" &&
+python cli.py doctor --methods "scvi ldvae" --external-config external_tools.local.json --strict &&
+python tests/smoke_methods.py --methods scvi ldvae --external-config external_tools.local.json
+```
+
+</details>
+
+<details>
+<summary>CellVGAE only</summary>
+
+```bash
+python scripts/configure_external_tools.py --scvi-env "" --scgnn-env "" &&
+python cli.py doctor --methods "cellvgae" --external-config external_tools.local.json --strict &&
+python tests/smoke_methods.py --methods cellvgae --external-config external_tools.local.json
+```
+
+</details>
+
+<details>
+<summary>scGNN only</summary>
+
+```bash
+python scripts/configure_external_tools.py --scvi-env "" --cellvgae-env "" &&
+python cli.py doctor --methods "scgnn" --external-config external_tools.local.json --strict &&
+python tests/smoke_methods.py --methods scgnn --external-config external_tools.local.json
+```
+
+</details>
+
+<details>
+<summary>scVI, LDVAE and CellVGAE</summary>
+
+```bash
+python scripts/configure_external_tools.py --scgnn-env "" &&
+python cli.py doctor --methods "scvi ldvae cellvgae" --external-config external_tools.local.json --strict &&
+python tests/smoke_methods.py --methods scvi ldvae cellvgae --external-config external_tools.local.json
+```
+
+</details>
+
+<details>
+<summary>scVI, LDVAE and scGNN</summary>
+
+```bash
+python scripts/configure_external_tools.py --cellvgae-env "" &&
+python cli.py doctor --methods "scvi ldvae scgnn" --external-config external_tools.local.json --strict &&
+python tests/smoke_methods.py --methods scvi ldvae scgnn --external-config external_tools.local.json
+```
+
+</details>
+
+<details>
+<summary>CellVGAE and scGNN</summary>
+
+```bash
+python scripts/configure_external_tools.py --scvi-env "" &&
+python cli.py doctor --methods "cellvgae scgnn" --external-config external_tools.local.json --strict &&
+python tests/smoke_methods.py --methods cellvgae scgnn --external-config external_tools.local.json
+```
+
+</details>
+
+#### Check the results and reuse the configuration
+
+- `doctor` checks the main packages, adapter interfaces and selected external
+  paths and imports. With `--strict`, any warning or failure stops the command chain.
+- The smoke test runs each listed method on 160 synthetic cells with 100 HVGs
+  and a 100-cell evaluation sample. Look for one `PASS` per method. The checks
+  cover embedding dimensions, six finite metrics, parameters, resource records
+  and the CellVGAE graph correction where applicable. Each run creates a new
+  directory under `results/`.
+- Reuse the JSON file for new datasets, dimensions and seeds, including after
+  reopening the terminal. Regenerate it when you move to a new server, change
+  interpreter or scGNN paths, or add or remove an external environment.
+
+Keep `external_tools.local.json` private to the workstation. For non-Conda
+installations, copy `external_tools.example.json` to this filename and set
+the relevant `python` and `dir` entries to absolute paths. For a custom scGNN
+source directory, pass `--scgnn-dir /absolute/path/to/scGNN-master` to the
+configuration command. Use absolute input and output paths for scGNN because
+its child process runs in the source directory.
 
 At run time, explicit interpreter flags such as `--scvi-python` override configured
 interpreter paths. Config files are searched in this order: `--external-config`,
@@ -313,7 +389,7 @@ then legacy `external_tools.json`. Environment variables or the active runtime a
 fallbacks for method settings not supplied by the selected config. An explicitly
 selected missing config is an error.
 
-You can make the config available to batch commands from any working directory:
+To use this file for batch commands in the current shell, set the following variable.
 
 ```bash
 export SCDRBENCH_EXTERNAL_CONFIG="$SCDRBENCH_ROOT/external_tools.local.json"
@@ -478,24 +554,19 @@ Never substitute a CPU stack for a CUDA run without recording the change.
 
 ### Regenerate paths and validate the new workstation
 
-Activate the restored main environment and use the configuration command for your
-[selected environments](#connect-the-installed-external-environments). Do not reuse
-the old workstation's interpreter paths. For all external families:
+Return to the repository root on the new workstation and activate the restored
+main environment.
 
 ```bash
-conda activate scDRBench_env
 cd "$SCDRBENCH_ROOT"
-python scripts/configure_external_tools.py --scvi-env scvi_env --cellvgae-env cellvgae_env --scgnn-env scgnn_env --scgnn-dir "$SCGNN_ROOT"
-export SCDRBENCH_EXTERNAL_CONFIG="$SCDRBENCH_ROOT/external_tools.local.json"
-python cli.py doctor --methods "scvi ldvae cellvgae scgnn" --external-config "$SCDRBENCH_EXTERNAL_CONFIG" --strict
-python tests/smoke_test.py
+conda activate scDRBench_env
 ```
 
-For a partial installation, use only the corresponding config and `doctor` method
-list; main-only users use `doctor --methods ""`. Main package/API checks and the
-selected external checks should pass. Unselected external methods do not need to be installed. Follow the [selected-method examples](#running-selected-methods)
-with a small input to test actual training and output retrieval, then inspect the
-metrics, embedding dimensions and method parameters.
+- **Main environment only** — run `python cli.py doctor --methods ""` followed by
+  `python tests/smoke_test.py`.
+- **With external environments** — [choose one setup](#connect-the-installed-external-environments)
+  to generate paths on the new workstation and test the installed methods.
+  Use the environment names you chose during restoration.
 
 Save new records after verification, keeping the old capture:
 
@@ -1083,6 +1154,8 @@ and validation scope are documented in
 |---|---|
 | `conda: command not found` | install Conda, initialise the Bash shell and open a new terminal; verify `conda --version` before environment creation |
 | `invalid choice: doctor` | check that the terminal is in the current `scDRBench` source copy, rather than an older installation |
+| `[WARN] external.config` about a missing local file | Main-only users can continue. For external methods, [generate the configuration once](#connect-the-installed-external-environments) from the repository root. |
+| `No such file or directory` for a setup or test script | [Check the repository paths](#obtain-the-repository-and-check-the-platform). Check for an extra directory level after extracting or uploading files. |
 | Configured Python cannot be found | regenerate `external_tools.local.json` on this workstation using the installed environment names |
 | scGNN cannot import NumPy | Run step 2 of [Install scGNN](#install-scgnn) using the target interpreter. Then check pip, doctor and the 128D run. |
 | Conda restore succeeds but `import scvi` fails | restore the corresponding pip inventory too; an explicit Conda file does not include pip-managed packages |
