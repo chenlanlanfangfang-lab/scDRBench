@@ -67,7 +67,7 @@ def build_parser() -> argparse.ArgumentParser:
                      help="Seed scGNN/CellVGAE explicitly for seed-stability experiments.")
     run.add_argument("--metric-sample", type=int, default=1000)
     run.add_argument("--create-counts-if-missing", action="store_true")
-    run.add_argument("--external-config", default=None, help="Optional JSON config for external methods such as scGNN, DCA, and CellVGAE.")
+    run.add_argument("--external-config", default=None, help="Optional JSON config for external methods such as scVI, LDVAE, CellVGAE, and scGNN.")
     run.add_argument(
         "--method-params-file",
         default=None,
@@ -83,7 +83,6 @@ def build_parser() -> argparse.ArgumentParser:
     )
     run.add_argument("--scvi-python", default=None, help="Override external config: Python executable for the scVI environment.")
     run.add_argument("--ldvae-python", default=None, help="Override external config: Python executable for the LDVAE/LinearSCVI environment.")
-    run.add_argument("--dca-command", default=None, help="Override external config: DCA command executable.")
     run.add_argument("--cellvgae-python", default=None, help="Override external config: Python executable for the CellVGAE environment.")
     run.add_argument("--scgnn-dir", default=None, help="Override external config: scGNN source directory containing scGNN.py.")
     run.add_argument("--scgnn-python", default=None, help="Override external config: Python executable for the scGNN environment.")
@@ -119,7 +118,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     doctor.add_argument(
         "--methods",
-        default="scvi ldvae dca cellvgae scgnn",
+        default="scvi ldvae cellvgae scgnn",
         help="Space/comma separated external methods to check.",
     )
     doctor.add_argument(
@@ -173,7 +172,6 @@ def main(argv=None) -> int:
             external_config=args.external_config,
             scvi_python=args.scvi_python,
             ldvae_python=args.ldvae_python,
-            dca_command=args.dca_command,
             cellvgae_python=args.cellvgae_python,
             scgnn_dir=args.scgnn_dir,
             scgnn_python=args.scgnn_python,
